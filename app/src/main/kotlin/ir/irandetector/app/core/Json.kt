@@ -177,7 +177,11 @@ object Json {
                         }
                         position++
                     }
-                    else -> { sb.append(c); position++ }
+                    else -> {
+                        if (c < ' ') throw JsonException("Unescaped control character at $position")
+                        sb.append(c)
+                        position++
+                    }
                 }
             }
         }

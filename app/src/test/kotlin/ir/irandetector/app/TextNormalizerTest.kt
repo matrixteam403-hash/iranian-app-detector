@@ -114,6 +114,11 @@ class TextNormalizerTest {
     }
 
     @Test(expected = Json.JsonException::class)
+    fun `json parser rejects unescaped control characters`() {
+        Json.parse("{\"a\":\"line\nbreak\"}")
+    }
+
+    @Test(expected = Json.JsonException::class)
     fun `json parser rejects malformed input`() {
         Json.parse("""{"a": }""")
     }
