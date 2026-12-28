@@ -1,0 +1,48 @@
+"""Sanity checks for app/src/main/assets/detection_db.json (run: python3 -m unittest discover -s tests)."""
+import json
+import re
+import unittest
+from pathlib import Path
+
+DB = Path(__file__).resolve().parent.parent / "app/src/main/assets/detection_db.json"
+PKG = re.compile(r"^[a-z][a-z0-9_]*(\.[a-zA-Z][a-zA-Z0-9_]*)+$")
+SHA256 = re.compile(r"^[0-9A-Fa-f:]{64,95}$")
+
+
+class DetectionDbTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.db = json.loads(DB.read_text(encoding="utf-8"))
+        cls.apps = cls.db["apps"]
+
+    def test_top_level_fields(self):
+        for key in ("version", "updatedAt", "apps"):
+            self.assertIn(key, self.db)
+        self.assertTrue(self.apps)
+
+    def test_required_fields(self):
+        for a in self.apps:
+            for key in ("packageName", "nameEn", "category", "verification"):
+                self.assertTrue(a.get(key), f"{a.get('packageName')} missing {key}")
+
+    def test_package_names_valid_and_unique(self):
+        seen = set()
+        for a in self.apps:
+            for p in [a["packageName"], *a.get("alternativePackages", [])]:
+                self.assertRegex(p, PKG)
+                self.assertNotIn(p, seen, f"duplicate package {p}")
+                seen.add(p)
+
+    def test_website_is_https(self):
+        for a in self.apps:
+            if a.get("website"):
+                self.assertTrue(a["website"].startswith("https://"), a["packageName"])
+
+    def test_certificate_hashes_wellformed(self):
+        for a in self.apps:
+            for h in a.get("certificateSha256", []):
+                self.assertRegex(h, SHA256, a["packageName"])
+
+
+if __name__ == "__main__":
+    unittest.main()
