@@ -377,6 +377,40 @@
       "category": "SHOPPING",
       "verification": "PROBABLE",
       "notes": "Quick-commerce app from Digikala Group. Package id seen on Android listing sites; not yet confirmed against an official store page."
+    },
+    {
+      "packageName": "app.rbmain.a",
+      "alternativePackages": [],
+      "nameEn": "Rubika",
+      "nameFa": "روبیکا",
+      "nameAliases": ["rubika", "روبیکا سوپر اپلیکیشن"],
+      "developer": "Rubika Group",
+      "developerAliases": ["rubika", "روبیکا"],
+      "website": "https://rubika.ir",
+      "domains": ["rubika.ir"],
+      "certificateSha256": [],
+      "certificateSha1": [],
+      "knownInstallers": ["com.farsitel.bazaar"],
+      "category": "COMMUNICATION",
+      "verification": "VERIFIED",
+      "notes": "Iranian super-app (messenger, video, shopping). Package id confirmed on the Cafe Bazaar listing; not distributed on Google Play."
+    },
+    {
+      "packageName": "com.myirancell",
+      "alternativePackages": [],
+      "nameEn": "MyIrancell",
+      "nameFa": "ایرانسل من",
+      "nameAliases": ["myirancell", "ایرانسل من", "my irancell"],
+      "developer": "MTN Irancell",
+      "developerAliases": ["irancell", "mtn irancell", "ایرانسل"],
+      "website": "https://my.irancell.ir",
+      "domains": ["irancell.ir"],
+      "certificateSha256": [],
+      "certificateSha1": [],
+      "knownInstallers": [],
+      "category": "UTILITIES",
+      "verification": "VERIFIED",
+      "notes": "Official MTN Irancell customer super-app. Package id confirmed on the Google Play listing."
     }
   ]
 }
