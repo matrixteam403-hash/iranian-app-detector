@@ -137,7 +137,7 @@ request is the update you configure yourself. `allowBackup=false`.
 
 ## Detection database
 
-Bundled at `app/src/main/assets/detection_db.json` — **18 records**, 24 package ids, 5
+Bundled at `app/src/main/assets/detection_db.json` — **29 records**, 35 package ids, 5
 vendor-published certificates. Seeded into Room on first launch and cached in memory with
 prebuilt indexes, so detection is O(1) per app. The optional remote update validates the payload
 **before** replacing the table, so a bad payload cannot wipe bundled data. Adding an app = adding

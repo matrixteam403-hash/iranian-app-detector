@@ -177,7 +177,7 @@ longer be attributed to the *next* app (`onUninstallResult` now carries the pack
 
 ## 5. Detection database
 
-* Bundled at `app/src/main/assets/detection_db.json` (18 records, 24 package ids,
+* Bundled at `app/src/main/assets/detection_db.json` (29 records, 35 package ids,
   5 vendor-published certificates).
 * Seeded into Room on first launch, cached in memory with prebuilt indexes
   (`package → record`, `certificate → record`, `domain → record`), so detection is O(1) per app.
