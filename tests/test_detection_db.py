@@ -47,6 +47,28 @@ class DetectionDbTest(unittest.TestCase):
             for h in a.get("certificateSha1", []):
                 self.assertRegex(h, SHA1, a["packageName"])
 
+    def test_verification_value_is_known(self):
+        for a in self.apps:
+            self.assertIn(a["verification"], {"VERIFIED", "PROBABLE", "UNCERTAIN"}, a["packageName"])
+
+    def test_domains_are_bare_lowercase_hostnames(self):
+        host = re.compile(r"^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$")
+        for a in self.apps:
+            for d in a.get("domains", []):
+                self.assertRegex(d, host, a["packageName"])
+
+    def test_website_host_is_listed_in_domains(self):
+        for a in self.apps:
+            if a.get("website") and a.get("domains"):
+                h = re.sub(r"^https://(www\.)?", "", a["website"]).split("/")[0].lower()
+                self.assertTrue(any(h == d or h.endswith("." + d) for d in a["domains"]), a["packageName"])
+
+    def test_no_duplicate_aliases_or_domains(self):
+        for a in self.apps:
+            for key in ("nameAliases", "domains", "alternativePackages"):
+                vals = a.get(key, [])
+                self.assertEqual(len(vals), len(set(vals)), f"{a['packageName']}: duplicate in {key}")
+
 
 if __name__ == "__main__":
     unittest.main()
