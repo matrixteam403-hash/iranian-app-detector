@@ -4,7 +4,7 @@
 > Repo: <https://github.com/matrixteam403-hash/iranian-app-detector> ·
 > Release: <https://github.com/matrixteam403-hash/iranian-app-detector/releases/tag/v1.1.1>
 >
-> (Persian version: [`APP_DESCRIPTION.md`](APP_DESCRIPTION.md))
+> (Persian version: [`APP_DESCRIPTION.fa.md`](APP_DESCRIPTION.fa.md))
 
 ## At a glance
 
@@ -163,7 +163,7 @@ JDK 17, Android SDK 35 (`platforms;android-35`, `build-tools;35.0.0`), Gradle 8.
 echo "sdk.dir=/path/to/Android/Sdk" > local.properties
 ./gradlew :app:assembleDebug        # installable debug build
 ./gradlew :app:assembleRelease      # R8 is opt-in: -PiranDetector.r8=true
-./gradlew :app:testDebugUnitTest    # 93 JVM tests, no emulator needed
+./gradlew :app:testDebugUnitTest    # 103 JVM tests, no emulator needed
 ```
 
 Release builds fall back to the debug keystore when `keystore.properties` is missing; CI picks up
@@ -177,7 +177,7 @@ Release builds fall back to the debug keystore when `keystore.properties` is mis
 | minSdk / targetSdk / compileSdk | 26 / 35 / 35 |
 | Package | `ir.irandetector.app` · 1.1.1 (`versionCode 3`) |
 | Release APK | 6,751,648 bytes · `apksigner verify` OK |
-| Unit tests | **93 passing, 0 failures** (DetectionEngine 18, TextNormalizer 17, VpnDetector 21, UninstallManager 13, UninstallRegression 9, DatabaseRecord 8, IconHash 7) |
+| Unit tests | **103 passing, 0 failures** (DetectionEngine 23, TextNormalizer 18, VpnDetector 21, UninstallManager 13, UninstallRegression 9, DatabaseRecord 12, IconHash 7) |
 | Architecture | scoring logic is pure Kotlin; Android access sits behind interfaces (`VpnProbe`, `PackageScanner`) so the whole model is unit tested |
 | Licence | MIT |
 
@@ -193,7 +193,7 @@ Release builds fall back to the debug keystore when `keystore.properties` is mis
 6. `TrafficStats` is unavailable for other UIDs on some ROMs; the method then contributes nothing.
 7. Nothing is removed silently — both dialogs can be declined. If an OEM suppresses the system
    uninstall screen entirely, the app falls back to that app's Settings page and tells you.
-8. Runtime behaviour was validated by 93 unit tests and static analysis; there is no emulator in
+8. Runtime behaviour was validated by 103 unit tests and static analysis; there is no emulator in
    the build environment, so please report device-specific issues.
 9. There is no update server — the URL is user-supplied by design.
 10. The UI is English-only (framework RTL support is enabled).

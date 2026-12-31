@@ -6,7 +6,9 @@ from pathlib import Path
 
 DB = Path(__file__).resolve().parent.parent / "app/src/main/assets/detection_db.json"
 PKG = re.compile(r"^[a-z][a-z0-9_]*(\.[a-zA-Z][a-zA-Z0-9_]*)+$")
-SHA256 = re.compile(r"^[0-9A-Fa-f:]{64,95}$")
+# Canonical stored form: uppercase hex, colon-separated byte pairs.
+SHA256 = re.compile(r"^([0-9A-F]{2}:){31}[0-9A-F]{2}$")
+SHA1 = re.compile(r"^([0-9A-F]{2}:){19}[0-9A-F]{2}$")
 
 
 class DetectionDbTest(unittest.TestCase):
@@ -42,6 +44,8 @@ class DetectionDbTest(unittest.TestCase):
         for a in self.apps:
             for h in a.get("certificateSha256", []):
                 self.assertRegex(h, SHA256, a["packageName"])
+            for h in a.get("certificateSha1", []):
+                self.assertRegex(h, SHA1, a["packageName"])
 
 
 if __name__ == "__main__":

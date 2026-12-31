@@ -1,6 +1,6 @@
 {
-  "version": 1,
-  "updatedAt": 1763337600000,
+  "version": 2,
+  "updatedAt": 1798694403000,
   "source": "bundled",
   "note": "Every package id below was verified against public sources (Google Play listing, Cafe Bazaar listing or APK metadata). Certificate fingerprints are only included where the SHA-1/SHA-256 was published and is attributable to the vendor; records without a certificate simply omit the field instead of guessing one.",
   "apps": [

@@ -472,7 +472,8 @@ fun SettingsScreen(
                     Spacer(Modifier.height(8.dp))
                     Text(
                         "Point this at a JSON file using the same schema as the bundled " +
-                            "database. Leave empty to disable remote updates.",
+                            "database. The URL must start with https:// (plain http:// " +
+                            "is rejected). Leave empty to disable remote updates.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

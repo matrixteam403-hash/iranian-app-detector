@@ -229,7 +229,7 @@ package  ir.irandetector.app      versionCode 3 / versionName 1.1.1
 echo "sdk.dir=/path/to/Android/Sdk" > local.properties
 ./gradlew :app:assembleDebug        # نسخهٔ دیباگ قابل نصب
 ./gradlew :app:assembleRelease      # نسخهٔ ریلیز (R8 اختیاری: -PiranDetector.r8=true)
-./gradlew :app:testDebugUnitTest    # ۹۳ تست JVM، بدون نیاز به امولاتور
+./gradlew :app:testDebugUnitTest    # ۱۰۳ تست JVM، بدون نیاز به امولاتور
 ```
 
 * مخزن به‌جای jar باینری wrapper، یک شیم `gradlew` دارد؛ روی ماشین معمولی یک‌بار
@@ -251,7 +251,7 @@ echo "sdk.dir=/path/to/Android/Sdk" > local.properties
 | `minSdk` / `targetSdk` / `compileSdk` | ۲۶ (اندروید ۸.۰) / ۳۵ / ۳۵ |
 | بسته | `ir.irandetector.app` · نسخه ۱٫۱٫۱ (`versionCode 3`) |
 | APK ریلیز | ۶٬۷۵۱٬۶۴۸ بایت · `apksigner verify` → OK |
-| تست‌های واحد | **۹۳ تست، ۰ شکست** (DetectionEngine ۱۸، TextNormalizer ۱۷، VpnDetector ۲۱، UninstallManager ۱۳، UninstallRegression ۹، DatabaseRecord ۸، IconHash ۷) |
+| تست‌های واحد | **۱۰۳ تست، ۰ شکست** (DetectionEngine ۲۳، TextNormalizer ۱۸، VpnDetector ۲۱، UninstallManager ۱۳، UninstallRegression ۹، DatabaseRecord ۱۲، IconHash ۷) |
 | معماری | منطق تشخیص و امتیازدهی pure Kotlin؛ دسترسی‌های اندروید پشت اینترفیس (`VpnProbe`، `PackageScanner`) تا کل مدل امتیازدهی تست‌پذیر باشد |
 | شبکه | فقط به‌روزرسانی اختیاری پایگاه‌داده |
 | مجوز | MIT |
@@ -274,7 +274,7 @@ echo "sdk.dir=/path/to/Android/Sdk" > local.properties
 7. برنامه هیچ‌وقت بی‌صدا چیزی حذف نمی‌کند: هم پنجرهٔ خودش و هم پنجرهٔ سیستم قابل ردکردن است و
    برنامهٔ ردشده نصب می‌ماند. اگر OEM صفحهٔ حذف سیستم را کامل حذف کرده باشد، برنامه به تنظیمات
    همان اپ می‌رود و همین را می‌گوید.
-8. رفتار زمان اجرا با ۹۳ تست واحد و تحلیل ایستا اعتبارسنجی شده است؛ این پروژه در محیطی بدون
+8. رفتار زمان اجرا با ۱۰۳ تست واحد و تحلیل ایستا اعتبارسنجی شده است؛ این پروژه در محیطی بدون
    امولاتور ساخته و تست شده، پس لطفاً مشکلات مخصوص دستگاه را گزارش کنید.
 9. برای به‌روزرسانی پایگاه‌داده سروری وجود ندارد — آدرس را خود کاربر می‌دهد (به‌صورت طراحی‌شده).
 10. رابط کاربری فعلاً انگلیسی است (پشتیبانی RTL در فریم‌ورک فعال است).

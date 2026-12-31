@@ -9,6 +9,7 @@ import ir.irandetector.app.core.Json.string
 import ir.irandetector.app.core.Json.stringList
 import ir.irandetector.app.core.Json.stringOrNull
 import ir.irandetector.app.core.PackageNames
+import ir.irandetector.app.core.TextNormalizer
 
 /**
  * One known Iranian application in the detection database.
@@ -68,13 +69,32 @@ data class KnownApp(
     }
 
     companion object {
-        /** Returns null for rows that cannot be trusted (invalid package id). */
-        fun fromJson(value: Json.Value, defaultFromDatabase: Boolean = true): KnownApp? {
+        /**
+         * Returns null for rows that cannot be trusted (invalid package id).
+         *
+         * [remote] payloads are untrusted input, however the user obtained them:
+         * the row id is forced to 0 (a payload id must never REPLACE-overwrite an
+         * existing, possibly user-created, row), `fromDatabase` is forced to true
+         * (remote rows must be replaced by the next update, not accumulate), and
+         * verification is capped at [Verification.PROBABLE] — a downloaded file
+         * cannot mint VERIFIED records. Websites must be https and certificate
+         * hashes / domains must be well-formed, or the field is dropped.
+         */
+        fun fromJson(
+            value: Json.Value,
+            defaultFromDatabase: Boolean = true,
+            remote: Boolean = false,
+        ): KnownApp? {
             val packageName = value.stringOrNull("packageName")?.trim().orEmpty()
             if (!PackageNames.isValid(packageName)) return null
-            val verification = Verification.fromWire(value.string("verification", "PROBABLE"))
+            val parsedVerification = Verification.fromWire(value.string("verification", "PROBABLE"))
+            val verification = if (remote && parsedVerification == Verification.VERIFIED) {
+                Verification.PROBABLE
+            } else {
+                parsedVerification
+            }
             return KnownApp(
-                id = value.longOrNull("id") ?: 0L,
+                id = if (remote) 0L else value.longOrNull("id") ?: 0L,
                 packageName = packageName,
                 alternativePackages = value.stringList("alternativePackages")
                     .filter(PackageNames::isValid)
@@ -83,11 +103,19 @@ data class KnownApp(
                 nameFa = value.string("nameFa"),
                 developer = value.string("developer"),
                 developerAliases = value.stringList("developerAliases"),
-                website = value.stringOrNull("website")?.takeIf { it.isNotBlank() },
-                domains = value.stringList("domains"),
-                certificateSha256 = value.stringList("certificateSha256").map(String::uppercase),
-                certificateSha1 = value.stringList("certificateSha1").map(String::uppercase),
-                knownInstallers = value.stringList("knownInstallers"),
+                website = value.stringOrNull("website")?.trim()?.takeIf { isHttpsUrl(it) },
+                domains = value.stringList("domains")
+                    .map { it.trim().lowercase() }
+                    .filter { isValidDomain(it) }
+                    .distinct(),
+                certificateSha256 = value.stringList("certificateSha256")
+                    .mapNotNull(CertificateHashes::normalizeSha256)
+                    .distinct(),
+                certificateSha1 = value.stringList("certificateSha1")
+                    .mapNotNull(CertificateHashes::normalizeSha1)
+                    .distinct(),
+                knownInstallers = value.stringList("knownInstallers")
+                    .filter(PackageNames::isValid),
                 category = value.string("category", "OTHER"),
                 verification = verification,
                 iconHash = value.stringOrNull("iconHash")?.takeIf { it.isNotBlank() },
@@ -95,10 +123,57 @@ data class KnownApp(
                 nameAliases = value.stringList("nameAliases"),
                 notes = value.stringOrNull("notes"),
                 updatedAt = value.longOrNull("updatedAt") ?: 0L,
-                fromDatabase = value.boolOrNull("fromDatabase") ?: defaultFromDatabase,
+                fromDatabase = if (remote) {
+                    true
+                } else {
+                    value.boolOrNull("fromDatabase") ?: defaultFromDatabase
+                },
             )
         }
+
+        /** Only https websites are kept; anything else is dropped, not trusted. */
+        private fun isHttpsUrl(raw: String): Boolean {
+            if (!raw.startsWith("https://") || raw.any { it.isWhitespace() }) return false
+            val authority = raw.removePrefix("https://")
+                .substringBefore('/').substringBefore('?').substringBefore('#')
+            // Reject userinfo tricks such as https://digikala.com@evil.example
+            if (authority.isEmpty() || '@' in authority) return false
+            return isValidDomain(authority.substringBefore(':').lowercase())
+        }
+
+        private fun isValidDomain(domain: String): Boolean {
+            if (domain.length !in 4..253 || '.' !in domain) return false
+            val labels = domain.split('.')
+            if (labels.any { label ->
+                    label.isEmpty() || label.length > 63 ||
+                        !label.first().isLetterOrDigit() || !label.last().isLetterOrDigit() ||
+                        label.any { !it.isLetterOrDigit() && it != '-' }
+                }
+            ) {
+                return false
+            }
+            val tld = labels.last()
+            return tld.length >= 2 && tld.all { it.isLetter() }
+        }
     }
+}
+
+/**
+ * Canonical certificate-hash form inside the app: uppercase hex, no colons.
+ * The scanner emits colon-separated uppercase and database files may store
+ * either form, so every comparison normalizes both sides through here.
+ */
+object CertificateHashes {
+    fun normalize(raw: String): String =
+        raw.filterNot { it == ':' || it.isWhitespace() }.uppercase()
+
+    /** Normalized SHA-256, or null when [raw] is not 64 hex digits. */
+    fun normalizeSha256(raw: String): String? =
+        normalize(raw).takeIf { it.length == 64 && it.all { c -> c in '0'..'9' || c in 'A'..'F' } }
+
+    /** Normalized SHA-1, or null when [raw] is not 40 hex digits. */
+    fun normalizeSha1(raw: String): String? =
+        normalize(raw).takeIf { it.length == 40 && it.all { c -> c in '0'..'9' || c in 'A'..'F' } }
 }
 
 enum class Verification {
@@ -156,7 +231,7 @@ object IranianCompanies {
     val all: List<Company> = listOf(
         Company("Digikala Group", listOf("digikala", "دیجی‌کالا", "دیجی کالا", "دیجیکالا"), listOf("digikala.com", "digikala.ir")),
         Company("SabaIdea", listOf("sabaidea", "صبا ایده", "صباایده", "saba idea"), listOf("sabaidea.com", "filimo.com", "aparat.com")),
-        Company("Cafe Bazaar (Farsitel)", listOf("cafebazaar", "cafe bazaar", "farsitel", "کافه بازار", "بازار"), listOf("cafebazaar.ir", "farsitel.com")),
+        Company("Cafe Bazaar (Farsitel)", listOf("cafebazaar", "cafe bazaar", "farsitel", "کافه بازار"), listOf("cafebazaar.ir", "farsitel.com")),
         Company("Myket (MServices)", listOf("myket", "mservices", "مایکت"), listOf("myket.ir")),
         Company("Snapp Group", listOf("snapp", "اسنپ", "snapp cab", "snapp! group"), listOf("snapp.ir", "snapp.cab")),
         Company("Tapsi (Tap30)", listOf("tapsi", "tap30", "تپسی", "تپ سی"), listOf("tapsi.ir", "tapsi.cab")),
@@ -169,23 +244,73 @@ object IranianCompanies {
         Company("Eitaa", listOf("eitaa", "ایتا"), listOf("eitaa.com")),
         Company("iGap (Kian Iranian)", listOf("igap", "kian iranian", "آی‌گپ", "کیان ایرانی"), listOf("igap.net", "igap.ir")),
         Company("Namava", listOf("namava", "نماوا"), listOf("namava.ir")),
-        Company("Alibaba Travels", listOf("alibaba", "علی‌بابا", "alibaba travels"), listOf("alibaba.ir")),
+        Company("Alibaba Travels", listOf("alibaba travels", "alibabatravels", "علی‌بابا"), listOf("alibaba.ir")),
         Company("Snappfood", listOf("snappfood", "اسنپ‌فود", "اسنپ فود"), listOf("snappfood.ir")),
         Company("SibApp", listOf("sibapp", "سیب‌اپ"), listOf("sibapp.com")),
         Company("Aparat", listOf("aparat", "آپارات"), listOf("aparat.com")),
         Company("Zarinpal", listOf("zarinpal", "زرین‌پال"), listOf("zarinpal.com")),
     )
 
-    fun lookup(text: String): Company? {
-        val normalized = text.lowercase()
-        if (normalized.isBlank()) return null
-        return all.firstOrNull { company ->
-            company.aliases.any { alias -> normalized.contains(alias) }
+    /**
+     * Token-boundary matching on normalized text (Persian/Arabic variants folded
+     * by [TextNormalizer], punctuation treated as a separator so package ids
+     * split into segments). Raw substring matching false-positived on generic
+     * words: "bale" inside "baleen", "بازار" (market) anywhere, and bare
+     * "alibaba" matching Alibaba Group — those aliases are dropped or only
+     * match as whole tokens now.
+     */
+    fun lookup(text: String): Company? = lookupAll(text).firstOrNull()
+
+    fun lookupAll(text: String): List<Company> {
+        val tokens = tokensOf(text)
+        if (tokens.isEmpty()) return emptyList()
+        return all.filter { company ->
+            normalizedAliases[company].orEmpty().any { alias ->
+                alias.isNotEmpty() && containsSequence(tokens, alias)
+            }
         }
     }
-}
 
-/** Public suffixes we treat as developer owned domains. */
-object Domains {
-    fun commonSuffix(a: String, b: String): Boolean = a.endsWith(b) || b.endsWith(a)
+    /**
+     * True when [company] is the developer identity of [record] (shared domain,
+     * or a company alias appearing in the record's developer name/aliases).
+     * The engine only credits a company signal to records this returns true
+     * for, never to every record being scored.
+     */
+    fun matchesRecord(company: Company, record: KnownApp): Boolean {
+        if (company.domains.any { domain ->
+                record.domains.any { it.equals(domain, ignoreCase = true) }
+            }
+        ) {
+            return true
+        }
+        val recordTokens = tokensOf(
+            record.developer + " " + record.developerAliases.joinToString(" "),
+        )
+        return normalizedAliases[company].orEmpty().any { alias ->
+            alias.isNotEmpty() && containsSequence(recordTokens, alias)
+        }
+    }
+
+    private val normalizedAliases: Map<Company, List<List<String>>> by lazy {
+        all.associateWith { company ->
+            company.aliases.map(::tokensOf).filter { it.isNotEmpty() }
+        }
+    }
+
+    private fun tokensOf(text: String): List<String> {
+        // Punctuation becomes a separator (com.digikala -> [com, digikala]);
+        // diacritics/tatweel are kept so TextNormalizer can drop them in place.
+        val spaced = text.map { c ->
+            if (c.isLetterOrDigit() || c.isWhitespace() || c in '\u0640'..'\u0652') c else ' '
+        }.joinToString("")
+        return TextNormalizer.normalize(spaced).split(' ').filter { it.isNotEmpty() }
+    }
+
+    private fun containsSequence(tokens: List<String>, sequence: List<String>): Boolean {
+        if (sequence.size > tokens.size) return false
+        return (0..tokens.size - sequence.size).any { start ->
+            sequence.indices.all { tokens[start + it] == sequence[it] }
+        }
+    }
 }

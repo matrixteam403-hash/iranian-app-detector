@@ -659,9 +659,10 @@ class AppViewModel @Inject constructor(
     }
 
     fun setDatabaseUrl(url: String?) {
+        val trimmed = url?.trim()?.takeIf(String::isNotBlank)
         viewModelScope.launch {
-            settings.setDatabaseUrl(url)
-            _state.update { it.copy(databaseUrl = url?.takeIf(String::isNotBlank)) }
+            settings.setDatabaseUrl(trimmed)
+            _state.update { it.copy(databaseUrl = trimmed) }
         }
     }
 

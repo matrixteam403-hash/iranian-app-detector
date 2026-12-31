@@ -4,8 +4,6 @@ import ir.irandetector.app.core.Json
 import ir.irandetector.app.core.Json.arrayOrEmpty
 import ir.irandetector.app.core.Json.intOrNull
 import ir.irandetector.app.core.Json.longOrNull
-import ir.irandetector.app.core.Json.string
-import ir.irandetector.app.core.Json.stringOrNull
 import android.content.Context
 import android.util.Log
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -39,6 +37,9 @@ class DetectionRepository @Inject constructor(
 ) {
     private val mutex = Mutex()
 
+    /** Parsed bundled asset, cached so ensureSeeded() does not re-read it per scan. */
+    private var bundledPayloadCache: Payload? = null
+
     private val _records = MutableStateFlow<List<KnownApp>>(emptyList())
     val records: StateFlow<List<KnownApp>> = _records.asStateFlow()
 
@@ -51,34 +52,73 @@ class DetectionRepository @Inject constructor(
     private val _index = MutableStateFlow<ir.irandetector.app.detection.DetectionIndex?>(null)
     val index: StateFlow<ir.irandetector.app.detection.DetectionIndex?> = _index.asStateFlow()
 
-    /** Loads (once) the bundled dataset when the database is still empty. */
+    /**
+     * Seeds from the bundled asset on first run, and re-seeds when an APK
+     * update ships a newer bundled database than the one stored (compared by
+     * version, then updatedAt). Without this, records added in an update
+     * never reached existing installs. A user-applied remote database is
+     * never clobbered by the bundled asset, and user-created rows are
+     * preserved by [replaceShippedPreservingUserRows].
+     */
     suspend fun ensureSeeded(): Int = mutex.withLock {
-        if (knownAppDao.count() > 0) {
-            refreshCache()
-            return knownAppDao.count()
+        val bundled = bundledPayloadCache
+            ?: withContext(Dispatchers.IO) { readBundledPayload() }
+                .also { bundledPayloadCache = it }
+        val storedVersion = metadataDao.get(AppDatabase.META_DB_VERSION)?.toIntOrNull() ?: 0
+        val storedUpdatedAt = metadataDao.get(AppDatabase.META_DB_UPDATED_AT)?.toLongOrNull() ?: 0L
+        val storedSource = metadataDao.get(AppDatabase.META_DB_SOURCE)
+        val replace = bundled != null && bundled.apps.isNotEmpty() &&
+            shouldReplaceShippedWithBundled(
+                shippedCount = knownAppDao.countShipped(),
+                bundledVersion = bundled.version,
+                bundledUpdatedAt = bundled.updatedAt,
+                storedVersion = storedVersion,
+                storedUpdatedAt = storedUpdatedAt,
+                storedSource = storedSource,
+            )
+        if (replace && bundled != null) {
+            replaceShippedPreservingUserRows(bundled.apps)
+            persistMetadata(bundled.version, bundled.updatedAt, "bundled")
+            Log.i(TAG, "Seeded detection database with ${bundled.apps.size} records")
         }
-        val seeded = withContext(Dispatchers.IO) { seedFromAsset() }
         refreshCache()
-        Log.i(TAG, "Seeded detection database with $seeded records")
-        seeded
+        knownAppDao.count()
     }
 
-    private suspend fun seedFromAsset(): Int {
+    private fun readBundledPayload(): Payload? {
         val payload = runCatching {
             context.assets.open(ASSET_NAME).bufferedReader().use { it.readText() }
         }.getOrElse {
             Log.e(TAG, "Bundled detection database missing", it)
-            return 0
+            return null
         }
-        val parsed = parsePayload(payload)
-        if (parsed.apps.isEmpty()) return 0
-        knownAppDao.replaceShipped(parsed.apps.map { it.toEntity() })
-        persistMetadata(parsed.version, parsed.updatedAt, "bundled")
-        return parsed.apps.size
+        // A corrupt asset must not break an already-seeded database.
+        return runCatching { parsePayload(payload) }
+            .onFailure { Log.e(TAG, "Bundled detection database is malformed", it) }
+            .getOrNull()
     }
 
-    /** Parses either `{ "apps": [...] }` or a bare `[...]` payload. */
-    fun parsePayload(json: String): Payload {
+    /**
+     * Replaces shipped rows, but never a user-created row: a shipped/remote
+     * record whose package id collides with a user row is skipped instead of
+     * REPLACE-ing the user's record away via the unique package index.
+     */
+    private suspend fun replaceShippedPreservingUserRows(apps: List<KnownApp>) {
+        val userPackages = knownAppDao.userPackageNames()
+            .map { it.lowercase() }
+            .toSet()
+        val rows = apps
+            .filter { it.packageName.lowercase() !in userPackages }
+            .map { it.copy(id = 0, fromDatabase = true).toEntity() }
+        knownAppDao.replaceShipped(rows)
+    }
+
+    /**
+     * Parses either `{ "apps": [...] }` or a bare `[...]` payload.
+     * [remote] payloads are hardened in [KnownApp.fromJson] (id/fromDatabase
+     * forced, verification capped, fields validated).
+     */
+    fun parsePayload(json: String, remote: Boolean = false): Payload {
         val root = Json.parse(json)
         val version = root.intOrNull("version") ?: 0
         val updatedAt = root.longOrNull("updatedAt") ?: 0L
@@ -86,7 +126,7 @@ class DetectionRepository @Inject constructor(
             is Json.Value.Arr -> root.items
             else -> root.arrayOrEmpty("apps")
         }
-        val apps = appsArray.mapNotNull { KnownApp.fromJson(it) }
+        val apps = appsArray.mapNotNull { KnownApp.fromJson(it, remote = remote) }
             .distinctBy { it.packageName.lowercase() }
         return Payload(version, updatedAt, apps)
     }
@@ -96,20 +136,30 @@ class DetectionRepository @Inject constructor(
      * User-visible behaviour is transactional: either all rows are swapped or
      * nothing changes.
      */
-    suspend fun applyRemotePayload(json: String): Result<Int> = withContext(Dispatchers.IO) {
-        runCatching {
-            val payload = parsePayload(json)
-            require(payload.apps.isNotEmpty()) { "Remote database contained no valid records" }
-            knownAppDao.replaceShipped(payload.apps.map { it.toEntity() })
-            persistMetadata(payload.version, payload.updatedAt, "remote")
-            refreshCache()
-            payload.apps.size
+    suspend fun applyRemotePayload(json: String): Result<Int> = mutex.withLock {
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val payload = parsePayload(json, remote = true)
+                require(payload.apps.isNotEmpty()) { "Remote database contained no valid records" }
+                replaceShippedPreservingUserRows(payload.apps)
+                persistMetadata(payload.version, payload.updatedAt, "remote")
+                refreshCache()
+                payload.apps.size
+            }
         }
     }
 
-    suspend fun recordFromUser(app: KnownApp) = withContext(Dispatchers.IO) {
-        knownAppDao.insertAll(listOf(app.copy(fromDatabase = false).toEntity()))
-        refreshCache()
+    suspend fun recordFromUser(app: KnownApp) {
+        mutex.withLock {
+            withContext(Dispatchers.IO) {
+                // Force a fresh row: a caller-supplied id must not overwrite
+                // an existing (possibly shipped) record.
+                knownAppDao.insertAll(
+                    listOf(app.copy(id = 0, fromDatabase = false).toEntity()),
+                )
+                refreshCache()
+            }
+        }
     }
 
     private suspend fun persistMetadata(version: Int, updatedAt: Long, source: String) {
@@ -144,6 +194,27 @@ class DetectionRepository @Inject constructor(
     companion object {
         private const val TAG = "DetectionRepository"
         const val ASSET_NAME = "detection_db.json"
+
+        /**
+         * Pure decision behind [ensureSeeded], unit-tested directly: seed when
+         * no shipped rows exist (fresh install, or only user rows), otherwise
+         * only when the bundled asset is strictly newer than the stored
+         * metadata and the stored database did not come from a remote update
+         * the user explicitly applied.
+         */
+        internal fun shouldReplaceShippedWithBundled(
+            shippedCount: Int,
+            bundledVersion: Int,
+            bundledUpdatedAt: Long,
+            storedVersion: Int,
+            storedUpdatedAt: Long,
+            storedSource: String?,
+        ): Boolean {
+            if (shippedCount == 0) return true
+            if (storedSource == "remote") return false
+            return bundledVersion > storedVersion ||
+                (bundledVersion == storedVersion && bundledUpdatedAt > storedUpdatedAt)
+        }
     }
 }
 
@@ -159,8 +230,10 @@ fun KnownAppEntity.toDomain(): KnownApp = KnownApp(
     developerAliases = decodeStringList(developerAliases),
     website = website,
     domains = decodeStringList(domains),
-    certificateSha256 = decodeStringList(certificateSha256),
-    certificateSha1 = decodeStringList(certificateSha1),
+    certificateSha256 = decodeStringList(certificateSha256)
+        .map(CertificateHashes::normalize).filter { it.isNotEmpty() }.distinct(),
+    certificateSha1 = decodeStringList(certificateSha1)
+        .map(CertificateHashes::normalize).filter { it.isNotEmpty() }.distinct(),
     knownInstallers = decodeStringList(knownInstallers),
     category = category,
     verification = Verification.fromWire(verification),
