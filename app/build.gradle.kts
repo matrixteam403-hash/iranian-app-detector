@@ -77,7 +77,11 @@ android {
             signingConfig = if (keystoreProperties.isNotEmpty()) {
                 signingConfigs.getByName("release")
             } else {
-                // Locally installable release build signed with the debug key.
+                // WARNING: no keystore.properties, so this release build is signed
+                // with the public DEBUG key. It is only for local install testing
+                // and must NEVER be published or attached to a release: anyone can
+                // sign an "update" for it. Configure keystore.properties (or the
+                // CI KEYSTORE_* secrets) for any distributable build.
                 signingConfigs.getByName("debug")
             }
         }

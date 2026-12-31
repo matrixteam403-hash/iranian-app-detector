@@ -14,7 +14,7 @@ through the official Android confirmation dialog, one app at a time.
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-2EE59D.svg)](LICENSE)
 [![minSdk 26](https://img.shields.io/badge/minSdk-26-2EE59D.svg)](#)
 [![Kotlin 1.9](https://img.shields.io/badge/Kotlin-1.9.24-2EE59D.svg)](#)
-[![Tests](https://img.shields.io/badge/unit%20tests-93%20passing-2EE59D.svg)](#testing)
+[![Tests](https://img.shields.io/badge/unit%20tests-103%20passing-2EE59D.svg)](#testing)
 
 <img src="brand/motion-full-identity.png" width="860" alt="Iranian App Detector — end card of the identity film">
 
@@ -200,7 +200,7 @@ echo "sdk.dir=/path/to/Android/Sdk" > local.properties
 
 ./gradlew :app:assembleDebug          # installable debug build
 ./gradlew :app:assembleRelease        # release build (R8 is opt-in: -PiranDetector.r8=true)
-./gradlew :app:testDebugUnitTest      # 93 JVM unit tests, no emulator needed
+./gradlew :app:testDebugUnitTest      # 103 JVM unit tests, no emulator needed
 ```
 
 The repository ships a `gradlew` shim instead of the binary wrapper jar. On a normal machine run
@@ -275,16 +275,16 @@ app/src/main/kotlin/ir/irandetector/app/
 
 ## 10. Testing
 
-`./gradlew :app:testDebugUnitTest` → **93 tests, 0 failures** (plain JVM, no emulator):
+`./gradlew :app:testDebugUnitTest` → **103 tests, 0 failures** (plain JVM, no emulator):
 
 | Suite | Tests | Covers |
 |---|---|---|
-| `DetectionEngineTest` | 18 | Package/cert anchors, capping, Persian-name-only, `ir.` rejection, fuzzy & namespace matches, score ceiling, explanation integrity |
-| `TextNormalizerTest` | 17 | Arabic→Persian folding, diacritics, ZWNJ, digits, Levenshtein, package-id validation |
+| `DetectionEngineTest` | 23 | Package/cert anchors, capping, Persian-name-only, `ir.` rejection, fuzzy & namespace matches, score ceiling, explanation integrity |
+| `TextNormalizerTest` | 18 | Arabic→Persian folding, diacritics, ZWNJ, digits, Levenshtein, package-id validation |
 | `UninstallManagerTest` | 13 | Double-launch prevention, cancel vs failure, completion, stale results, progress monotonicity |
 | `VpnDetectorTest` | 21 | All five methods, name-only cap, multi-method bonus, always-on routing evidence, bounds/sorting, dedupe, signature-DB integrity |
 | `UninstallRegressionTest` | 9 | The reported one-by-one bug: order, cancelled results, lost results, stuck flags, duplicate callbacks, explicit skip, single-item removal (VPN Hunter path) |
-| `DatabaseRecordTest` | 8 | Record parsing, invalid-id rejection, entity round-trip, marketplaces |
+| `DatabaseRecordTest` | 12 | Record parsing, invalid-id rejection, entity round-trip, marketplaces |
 | `IconHashTest` | 7 | aHash determinism, distance, malformed hashes, "icon alone" band |
 
 ## 11. Brand assets

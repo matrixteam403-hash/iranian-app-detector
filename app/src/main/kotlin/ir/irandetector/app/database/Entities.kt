@@ -85,6 +85,12 @@ interface KnownAppDao {
     @Query("SELECT COUNT(*) FROM known_apps")
     suspend fun count(): Int
 
+    @Query("SELECT COUNT(*) FROM known_apps WHERE fromDatabase = 1")
+    suspend fun countShipped(): Int
+
+    @Query("SELECT packageName FROM known_apps WHERE fromDatabase = 0")
+    suspend fun userPackageNames(): List<String>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAll(rows: List<KnownAppEntity>)
 

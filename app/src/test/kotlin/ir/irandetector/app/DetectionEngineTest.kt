@@ -73,6 +73,7 @@ class DetectionEngineTest {
         label: String,
         installer: String? = "com.android.vending",
         sha1: List<String> = listOf("00:11:22"),
+        sha256: List<String> = emptyList(),
         system: Boolean = false,
     ) = InstalledApp(
         packageName = packageName,
@@ -86,7 +87,7 @@ class DetectionEngineTest {
         isUpdatedSystemApp = false,
         targetSdk = 34,
         isEnabled = true,
-        signatureSha256 = emptyList(),
+        signatureSha256 = sha256,
         signatureSha1 = sha1,
         candidateInstallers = emptyList(),
         permissionCount = 3,
@@ -260,7 +261,89 @@ class DetectionEngineTest {
         assertEquals(snapp, index.byPackage["cab.snapp.passenger.play"])
     }
 
+    @Test
+    fun `bazaar installer does not add developer signal to unrelated records`() {
+        // Regression: the installer package used to be part of the company
+        // haystack, so every record got INSTALLER + DEVELOPER and an arbitrary
+        // record was named as the match.
+        val assessment = engine.detect(
+            app("com.example.unknown", "Some App", installer = "com.farsitel.bazaar"),
+            database,
+            index,
+        )
+        assertTrue(assessment.signals.any { it.type == SignalType.INSTALLER })
+        assertTrue(assessment.signals.none { it.type == SignalType.DEVELOPER })
+        assertEquals(30, assessment.score)
+        assertEquals(ConfidenceTier.UNCERTAIN, assessment.tier)
+        // Installer-only evidence names no record.
+        assertNull(assessment.matchedRecord)
+    }
+
+    @Test
+    fun `company signal is only credited to the matching record`() {
+        val candidate = app("com.example.unknown", "Digikala")
+        val assessment = engine.detect(candidate, database, index)
+        assertEquals("com.digikala", assessment.matchedRecord?.packageName)
+        assertTrue(assessment.signals.any { it.type == SignalType.DEVELOPER })
+        // Scoring unrelated records must not pick up Digikala's company signal.
+        assertTrue(
+            engine.score(candidate, snapp, index).signals
+                .none { it.type == SignalType.DEVELOPER },
+        )
+        assertTrue(
+            engine.score(candidate, divar, index).signals
+                .none { it.type == SignalType.DEVELOPER },
+        )
+    }
+
+    @Test
+    fun `certificate signal is only credited to the owning record`() {
+        val owner = divar.copy(certificateSha256 = listOf(SHA256_COLON))
+        val db = listOf(owner, digikala, snapp)
+        val dbIndex = DetectionIndex.build(db)
+        // Scanner/database format differences (colons, case) must not matter.
+        val candidate = app(
+            "com.example.clone",
+            "Random App",
+            sha256 = listOf(SHA256_PLAIN.lowercase()),
+        )
+        val assessment = engine.detect(candidate, db, dbIndex)
+        assertEquals("ir.divar", assessment.matchedRecord?.packageName)
+        assertTrue(assessment.signals.any { it.type == SignalType.CERTIFICATE })
+        assertTrue(
+            engine.score(candidate, digikala, dbIndex).signals
+                .none { it.type == SignalType.CERTIFICATE },
+        )
+    }
+
+    @Test
+    fun `mixed case package id hits the fast path`() {
+        val assessment = engine.detect(
+            app("COM.DIGIKALA", "Zzz", installer = null),
+            database,
+            index,
+        )
+        assertEquals("com.digikala", assessment.matchedRecord?.packageName)
+        assertTrue(assessment.signals.any { it.type == SignalType.PACKAGE_EXACT })
+        assertTrue(assessment.score >= 80)
+    }
+
+    @Test
+    fun `generic words are not company evidence`() {
+        // بازار is generic Persian for "market"; bare "Alibaba" is Alibaba
+        // Group, not Alibaba Travels. Neither may produce a detection.
+        val market = engine.detect(app("com.example.market", "بازار"), database, index)
+        assertEquals(0, market.score)
+        val alibabaGroup = engine.detect(app("com.alibaba.intl", "Alibaba"), database, index)
+        assertEquals(0, alibabaGroup.score)
+    }
+
     companion object {
         const val DIVAR_SHA1 = "E5:7F:7C:10:FD:02:21:F0:F1:04:8B:7B:7F:79:E8:17:7D:16:FC:BE"
+        const val SHA256_COLON =
+            "01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:" +
+                "01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF"
+        const val SHA256_PLAIN =
+            "0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF"
     }
 }

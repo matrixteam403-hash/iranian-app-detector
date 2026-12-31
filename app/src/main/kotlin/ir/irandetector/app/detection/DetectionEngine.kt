@@ -2,6 +2,7 @@ package ir.irandetector.app.detection
 
 import ir.irandetector.app.core.PackageNames
 import ir.irandetector.app.core.TextNormalizer
+import ir.irandetector.app.data.CertificateHashes
 import ir.irandetector.app.data.IranianCompanies
 import ir.irandetector.app.data.IranianStores
 import ir.irandetector.app.data.KnownApp
@@ -66,7 +67,7 @@ class DetectionEngine @Inject constructor() {
         // the highest scoring record (ties are impossible because the exact-package
         // signal dominates).
         if (iconHash == null) {
-            index.byPackage[app.packageName]?.let { return score(app, it, index) }
+            index.byPackage[app.packageName.lowercase()]?.let { return score(app, it, index) }
         }
 
         // ---- 2. Slow path: score every plausible record --------------------
@@ -113,9 +114,9 @@ class DetectionEngine @Inject constructor() {
         val candidate = Candidate(record)
 
         addPackageSignals(app, candidate)
-        addCertificateSignals(app, candidate, index)
+        addCertificateSignals(app, candidate)
         addNameSignals(app, candidate)
-        addDeveloperSignals(app, candidate, index)
+        addDeveloperSignals(app, candidate)
         addInstallerSignals(app, candidate)
         addDomainSignals(app, candidate)
         addIconSignal(iconHash, candidate)
@@ -126,11 +127,15 @@ class DetectionEngine @Inject constructor() {
         }
 
         val adjusted = applyCorroboration(candidate)
+        // An installer-only result is provenance evidence about the app, not
+        // evidence for this particular record: report it record-less instead
+        // of naming whichever record happened to be scored first.
+        val installerOnly = adjusted.signals.all { it.type == SignalType.INSTALLER }
         return Assessment(
             score = adjusted.score,
             signals = adjusted.signals.toList(),
-            matchedRecord = record,
-            recordVerification = record.verification,
+            matchedRecord = if (installerOnly) null else record,
+            recordVerification = if (installerOnly) null else record.verification,
         )
     }
 
@@ -159,36 +164,32 @@ class DetectionEngine @Inject constructor() {
         }
     }
 
-    private fun addCertificateSignals(app: InstalledApp, c: Candidate, index: DetectionIndex) {
+    private fun addCertificateSignals(app: InstalledApp, c: Candidate) {
         val record = c.record
-        val sha256Hit = app.signatureSha256.firstOrNull { digest ->
-            record.certificateSha256.any { it.equals(digest, ignoreCase = true) }
+        // Both sides normalized (colons stripped, uppercase): the scanner emits
+        // colon-separated hashes, database rows may store either form.
+        val recordSha256 = record.certificateSha256
+            .map(CertificateHashes::normalize).filter { it.isNotEmpty() }.toSet()
+        val recordSha1 = record.certificateSha1
+            .map(CertificateHashes::normalize).filter { it.isNotEmpty() }.toSet()
+        val sha256Hit = app.signatureSha256.firstOrNull {
+            CertificateHashes.normalize(it) in recordSha256
         }
-        val sha1Hit = app.signatureSha1.firstOrNull { digest ->
-            record.certificateSha1.any { it.equals(digest, ignoreCase = true) }
+        val sha1Hit = app.signatureSha1.firstOrNull {
+            CertificateHashes.normalize(it) in recordSha1
         }
         if (sha256Hit != null || sha1Hit != null) {
             c.certificate = true
-            val shown = (sha256Hit ?: sha1Hit)!!.take(23)
+            val shown = CertificateHashes.normalize(sha256Hit ?: sha1Hit!!).take(23)
             c.signals += DetectionSignal(
                 type = SignalType.CERTIFICATE,
                 points = 60,
-                explanation = "Signing certificate $shown… matches the certificate recorded for ${record.nameEn}.",
-            )
-            return
-        }
-        // Same signing key as *another* database record: the developer identity is
-        // shared (e.g. two apps signed by the same Iranian studio).
-        val shared = app.signatureSha256.firstNotNullOfOrNull { digest ->
-            index.byCertificate[digest.uppercase()]
-        }
-        if (shared != null) {
-            c.signals += DetectionSignal(
-                type = SignalType.CERTIFICATE,
-                points = 34,
-                explanation = "Signed with the same key as ${shared.nameEn} (${shared.developer}), a known Iranian publisher.",
+                explanation = "Signing certificate $shown\u2026 matches the certificate recorded for ${record.nameEn}.",
             )
         }
+        // No "shared key with another record" credit here: a key shared with a
+        // different record is credited when that owning record is scored (the
+        // direct match above), never to every unrelated record.
     }
 
     private fun addNameSignals(app: InstalledApp, c: Candidate) {
@@ -256,7 +257,7 @@ class DetectionEngine @Inject constructor() {
         }
     }
 
-    private fun addDeveloperSignals(app: InstalledApp, c: Candidate, index: DetectionIndex) {
+    private fun addDeveloperSignals(app: InstalledApp, c: Candidate) {
         val record = c.record
         val ns = PackageNames.namespace(app.packageName)
         val recordNamespaces = record.allPackages.map(PackageNames::namespace).filter { it.isNotBlank() }
@@ -268,35 +269,24 @@ class DetectionEngine @Inject constructor() {
             )
         }
 
-        // Developer identity from known Iranian companies, matched against the label,
-        // package and any installer hint available.
-        val haystack = buildString {
-            append(app.label).append(' ')
-            append(app.packageName).append(' ')
-            app.installerPackage?.let { append(it).append(' ') }
-        }
-        val company = IranianCompanies.lookup(haystack)
+        // Developer identity from known Iranian companies, matched against the
+        // label and package id only. The installer package is deliberately not
+        // part of the haystack (being installed from Cafe Bazaar says nothing
+        // about this app's developer), and the signal is only credited to a
+        // record whose developer/aliases/domains actually match the company.
+        val haystack = app.label + " " + app.packageName
+        val company = IranianCompanies.lookupAll(haystack)
+            .firstOrNull { IranianCompanies.matchesRecord(it, record) }
         if (company != null) {
-            val alreadyCovered = record.developer.equals(company.name, ignoreCase = true)
+            val exactDeveloper = record.developer.equals(company.name, ignoreCase = true)
             c.signals += DetectionSignal(
                 type = SignalType.DEVELOPER,
-                points = if (alreadyCovered) 20 else 14,
+                points = if (exactDeveloper) 20 else 14,
                 explanation = "Application metadata references ${company.name}, a known Iranian company.",
             )
         }
-
-        // Domain signal: the installer package or namespaces sometimes embed the
-        // developer domain (e.g. `com.digikala`), which we can corroborate.
-        index.byDomain.entries.firstOrNull { (domain, owner) ->
-            owner !== record && app.packageName.contains(domain.substringBefore('.')) &&
-                domain.length >= 6
-        }?.let { (domain, owner) ->
-            c.signals += DetectionSignal(
-                type = SignalType.DOMAIN,
-                points = 12,
-                explanation = "Package id contains the developer domain $domain registered by ${owner.developer}.",
-            )
-        }
+        // No other-owner domain credit: a domain belonging to a different
+        // record is credited to that owning record in addDomainSignals().
     }
 
     private fun addInstallerSignals(app: InstalledApp, c: Candidate) {
@@ -318,10 +308,10 @@ class DetectionEngine @Inject constructor() {
     private fun addDomainSignals(app: InstalledApp, c: Candidate) {
         val record = c.record
         if (record.domains.isEmpty()) return
-        val pkg = app.packageName.lowercase()
+        val segments = PackageNames.segments(app.packageName)
         val hit = record.domains.firstOrNull { domain ->
             val brand = domain.substringBefore('.').lowercase()
-            brand.length >= 4 && pkg.contains(brand)
+            brand.length >= 4 && brand in segments
         }
         if (hit != null && c.signals.none { it.type == SignalType.DOMAIN }) {
             c.signals += DetectionSignal(
@@ -433,7 +423,7 @@ class DetectionIndex private constructor(
                     byPackage.putIfAbsent(pkg.lowercase(), record)
                 }
                 for (cert in record.certificateSha256) {
-                    byCert.putIfAbsent(cert.uppercase(), record)
+                    byCert.putIfAbsent(CertificateHashes.normalize(cert), record)
                 }
                 for (domain in record.domains) {
                     byDomain.putIfAbsent(domain.lowercase(), record)
